@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>스탑워치</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #181b22;
+    --text: #e8eaf0;
+    --muted: #8a90a0;
+    --line: #262a33;
+    --green: #34c759;
+    --red: #ff453a;
+    --blue: #4c8dff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    padding: 24px;
+  }
+  .watch {
+    width: 100%;
+    max-width: 420px;
+    background: var(--panel);
+    border-radius: 24px;
+    padding: 36px 28px 24px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.4);
+  }
+  .display {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(48px, 14vw, 68px);
+    font-weight: 300;
+    letter-spacing: 1px;
+  }
+  .display .ms { color: var(--muted); }
+  .controls {
+    display: flex;
+    justify-content: space-between;
+    margin: 32px 0 20px;
+  }
+  button {
+    width: 84px;
+    height: 84px;
+    border-radius: 50%;
+    border: none;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform .08s, opacity .15s;
+  }
+  button:active { transform: scale(.95); }
+  button:disabled { opacity: .35; cursor: default; }
+  #secondary { background: #2c2f37; color: var(--text); }
+  #primary.start { background: rgba(52,199,89,.18); color: var(--green); }
+  #primary.stop  { background: rgba(255,69,58,.18); color: var(--red); }
+  .laps {
+    list-style: none;
+    max-height: 260px;
+    overflow-y: auto;
+    border-top: 1px solid var(--line);
+  }
+  .laps li {
+    display: flex;
+    justify-content: space-between;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
+  .laps li.best  { color: var(--green); }
+  .laps li.worst { color: var(--red); }
+  .laps li span:last-child { opacity: .9; }
+  .hint {
+    margin-top: 16px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  kbd {
+    background: #2c2f37;
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-family: inherit;
+  }
+</style>
+</head>
+<body>
+  <div class="watch">
+    <div class="display" id="display">00:00<span class="ms">.00</span></div>
+    <div class="controls">
+      <button id="secondary" disabled>랩</button>
+      <button id="primary" class="start">시작</button>
+    </div>
+    <ul class="laps" id="laps"></ul>
+    <p class="hint"><kbd>Space</kbd> 시작/정지 · <kbd>L</kbd> 랩 · <kbd>R</kbd> 초기화</p>
+  </div>
+
+<script>
+  const display = document.getElementById('display');
+  const primary = document.getElementById('primary');
+  const secondary = document.getElementById('secondary');
+  const lapList = document.getElementById('laps');
+
+  let running = false;
+  let startTime = 0;   // performance.now() 기준 시작 시점
+  let elapsed = 0;     // 정지 시점까지 누적된 시간(ms)
+  let rafId = null;
+  let laps = [];       // 각 랩 구간 시간(ms)
+  let lastLapTotal = 0;
+
+  function now() {
+    return running ? elapsed + (performance.now() - startTime) : elapsed;
+  }
+
+  function format(ms) {
+    const totalCs = Math.floor(ms / 10);
+    const cs = totalCs % 100;
+    const totalSec = Math.floor(totalCs / 100);
+    const s = totalSec % 60;
+    const m = Math.floor(totalSec / 60) % 60;
+    const h = Math.floor(totalSec / 3600);
+    const pad = n => String(n).padStart(2, '0');
+    const main = (h > 0 ? h + ':' : '') + pad(m) + ':' + pad(s);
+    return { main, cs: '.' + pad(cs) };
+  }
+
+  function render() {
+    const t = format(now());
+    display.innerHTML = `${t.main}<span class="ms">${t.cs}</span>`;
+    if (running) updateCurrentLap();
+  }
+
+  function tick() {
+    render();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function updateCurrentLap() {
+    const cur = lapList.querySelector('li.current span:last-child');
+    if (cur) {
+      const t = format(now() - lastLapTotal);
+      cur.textContent = t.main + t.cs;
+    }
+  }
+
+  function renderLaps() {
+    lapList.innerHTML = '';
+    const showCurrent = running || elapsed > 0;
+    if (showCurrent) {
+      const li = document.createElement('li');
+      li.className = 'current';
+      const t = format(now() - lastLapTotal);
+      li.innerHTML = `<span>랩 ${laps.length + 1}</span><span>${t.main}${t.cs}</span>`;
+      lapList.appendChild(li);
+    }
+    let min = -1, max = -1;
+    if (laps.length >= 2) {
+      min = laps.indexOf(Math.min(...laps));
+      max = laps.indexOf(Math.max(...laps));
+    }
+    for (let i = laps.length - 1; i >= 0; i--) {
+      const li = document.createElement('li');
+      if (i === min) li.className = 'best';
+      else if (i === max) li.className = 'worst';
+      const t = format(laps[i]);
+      li.innerHTML = `<span>랩 ${i + 1}</span><span>${t.main}${t.cs}</span>`;
+      lapList.appendChild(li);
+    }
+  }
+
+  function updateButtons() {
+    primary.textContent = running ? '정지' : '시작';
+    primary.className = running ? 'stop' : 'start';
+    secondary.textContent = running ? '랩' : '초기화';
+    secondary.disabled = !running && elapsed === 0;
+  }
+
+  function startStop() {
+    if (running) {
+      elapsed = now();
+      running = false;
+      cancelAnimationFrame(rafId);
+      render();
+    } else {
+      startTime = performance.now();
+      running = true;
+      tick();
+    }
+    updateButtons();
+    renderLaps();
+  }
+
+  function lap() {
+    if (!running) return;
+    const total = now();
+    laps.push(total - lastLapTotal);
+    lastLapTotal = total;
+    renderLaps();
+  }
+
+  function reset() {
+    if (running) return;
+    elapsed = 0;
+    laps = [];
+    lastLapTotal = 0;
+    render();
+    renderLaps();
+    updateButtons();
+  }
+
+  primary.addEventListener('click', startStop);
+  secondary.addEventListener('click', () => running ? lap() : reset());
+
+  document.addEventListener('keydown', e => {
+    if (e.repeat) return;
+    if (e.code === 'Space') { e.preventDefault(); startStop(); }
+    else if (e.key === 'l' || e.key === 'L') lap();
+    else if (e.key === 'r' || e.key === 'R') reset();
+  });
+
+  render();
+</script>
+</body>
+</html>
