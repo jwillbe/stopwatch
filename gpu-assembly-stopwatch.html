@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GPU 조립 스탑워치</title>
+<style>
+  :root {
+    --blue: #2563eb;
+    --blue-dark: #1d4ed8;
+    --blue-soft: #dbeafe;
+    --ink: #0f172a;
+    --muted: #475569;
+    --line: #e2e8f0;
+    --green: #16a34a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #ffffff;
+    color: var(--ink);
+    font-family: "Segoe UI", -apple-system, "Malgun Gothic", sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    padding: 28px 24px 40px;
+  }
+  header { max-width: 1240px; margin: 0 auto 20px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
+  header p { font-size: 16px; color: var(--muted); }
+
+  .layout {
+    max-width: 1240px; margin: 0 auto;
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start;
+  }
+  .stage-card { border: 1px solid var(--line); border-radius: 18px; padding: 18px 18px 20px; }
+  .callout { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; min-height: 56px; }
+  .callout .step {
+    font-size: 16px; font-weight: 700; color: var(--blue);
+    background: var(--blue-soft); border-radius: 999px; padding: 2px 12px;
+  }
+  .callout .name { font-size: 22px; font-weight: 700; }
+  .callout .desc { flex-basis: 100%; font-size: 16px; color: var(--muted); }
+  #scene { width: 100%; height: auto; display: block; margin-top: 6px; }
+  .progress { height: 10px; background: var(--blue-soft); border-radius: 999px; overflow: hidden; margin-top: 10px; }
+  #bar { height: 100%; width: 0; background: var(--blue); border-radius: 999px; }
+  .progress-label { display: flex; justify-content: space-between; font-size: 16px; color: var(--muted); margin-top: 6px; }
+
+  .panel { border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+  .label { font-size: 16px; color: var(--muted); }
+  #time { font-size: 54px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -.01em; line-height: 1.15; }
+  #count { font-size: 18px; margin-top: 2px; }
+  #count b { color: var(--blue); }
+
+  .buttons { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; margin: 18px 0 20px; }
+  .buttons button {
+    height: 52px; border: none; border-radius: 12px; cursor: pointer;
+    background: var(--blue); color: #fff;
+    font-size: 17px; font-weight: 600; font-family: inherit;
+    transition: background .15s, transform .08s;
+  }
+  .buttons button:hover:not(:disabled) { background: var(--blue-dark); }
+  .buttons button:active:not(:disabled) { transform: scale(.97); }
+  .buttons button:disabled { background: #93c5fd; cursor: default; }
+  .buttons button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+
+  h2 { font-size: 18px; margin-bottom: 8px; }
+  #steps { list-style: none; margin-bottom: 20px; }
+  #steps li {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 16px; padding: 5px 8px; border-radius: 8px; color: #94a3b8;
+  }
+  #steps li .dot {
+    width: 22px; height: 22px; flex: none; border-radius: 50%;
+    border: 2px solid #cbd5e1; display: grid; place-items: center;
+    font-size: 16px; line-height: 1; color: #fff;
+  }
+  #steps li.done { color: var(--ink); }
+  #steps li.done .dot { background: var(--blue); border-color: var(--blue); }
+  #steps li.now { color: var(--ink); background: var(--blue-soft); font-weight: 600; }
+  #steps li.now .dot { border-color: var(--blue); }
+
+  #laps { list-style: none; max-height: 200px; overflow-y: auto; border-top: 1px solid var(--line); }
+  #laps li {
+    display: grid; grid-template-columns: 64px 1fr auto; gap: 8px;
+    font-size: 16px; padding: 8px 2px; border-bottom: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
+  #laps li .s { color: var(--muted); }
+  #laps .empty { display: block; color: var(--muted); }
+  .keys { font-size: 16px; color: var(--muted); margin-top: 14px; }
+  kbd { border: 1px solid #cbd5e1; border-bottom-width: 2px; border-radius: 6px; padding: 0 6px; font-family: inherit; font-size: 16px; color: var(--ink); }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>GPU 조립 스탑워치</h1>
+    <p>시간이 흐르는 동안 그래픽카드 한 대가 1분에 걸쳐 조립됩니다. 10단계를 마치면 다음 카드 조립이 시작돼요.</p>
+  </header>
+
+  <div class="layout">
+    <section class="stage-card">
+      <div class="callout">
+        <span class="step" id="stepNo">대기</span>
+        <span class="name" id="stepName">시작을 누르면 조립을 시작합니다</span>
+        <span class="desc" id="stepDesc">작업대 위에 빈 자리가 준비되어 있습니다.</span>
+      </div>
+      <svg id="scene" viewBox="0 0 1000 560" role="img" aria-label="GPU 조립 과정 그림"></svg>
+      <div class="progress"><div id="bar"></div></div>
+      <div class="progress-label"><span>현재 카드 조립 진행률</span><span id="pct">0%</span></div>
+    </section>
+
+    <aside class="panel">
+      <p class="label">경과 시간</p>
+      <div id="time">00:00.00</div>
+      <p id="count">완성된 GPU <b id="done">0</b>대</p>
+
+      <div class="buttons">
+        <button id="startBtn">시작</button>
+        <button id="lapBtn" disabled>랩</button>
+        <button id="resetBtn" disabled>초기화</button>
+      </div>
+
+      <h2>조립 공정</h2>
+      <ol id="steps"></ol>
+
+      <h2>랩 기록</h2>
+      <ol id="laps"><li class="empty">랩을 누르면 그 순간의 공정과 함께 기록됩니다.</li></ol>
+
+      <p class="keys"><kbd>Space</kbd> 시작/정지 · <kbd>L</kbd> 랩 · <kbd>R</kbd> 초기화</p>
+    </aside>
+  </div>
+
+<script>
+/* =====================================================================
+   조립 공정 정의 (단계당 6초, 10단계 = 60초에 한 대)
+   ===================================================================== */
+const STAGE_MS = 6000;
+const CYCLE_MS = STAGE_MS * 10;
+const STAGES = [
+  ['PCB 기판 준비',          '12층 PCB 기판을 작업대에 고정하고, 구리 배선과 부품 자리(실크스크린)를 확인합니다.'],
+  ['GPU 다이 장착',          'GPU 패키지 기판을 납땜하고 그 위에 실리콘 다이와 디커플링 커패시터를 올립니다.'],
+  ['GDDR7 메모리 장착',      '픽앤플레이스 헤드가 메모리 칩 8개를 GPU 둘레에 하나씩 배치합니다.'],
+  ['전원부(VRM) 실장',       '초크, MOSFET, 고체 커패시터, 전원 컨트롤러를 오른쪽 전원부에 실장합니다.'],
+  ['커넥터 · I/O 브래킷',    'PCIe 금도금 단자, 16핀 보조전원 커넥터, 디스플레이 출력 브래킷을 장착합니다.'],
+  ['서멀 페이스트 · 패드',   'GPU 다이에 서멀 페이스트를 바르고 메모리와 VRM 위에 써멀 패드를 붙입니다.'],
+  ['히트싱크 · 히트파이프',  '구리 베이스, 알루미늄 핀 스택, 히트파이프 4개를 차례로 결합합니다.'],
+  ['슈라우드 · 팬 장착',     '쿨러 슈라우드를 덮고 팬 3개를 장착합니다. 팬은 장착 즉시 저속으로 돕니다.'],
+  ['RGB · 마감 체결',        'RGB 라이트바를 연결하고 고정 나사를 체결해 외관을 마감합니다.'],
+  ['통전 테스트 · 검수',     '전원을 넣어 팬 최고속 회전과 발열을 점검하고 PASS 판정을 받습니다.']
+];
+
+/* =====================================================================
+   SVG 도우미
+   ===================================================================== */
+const NS = 'http://www.w3.org/2000/svg';
+const svg = document.getElementById('scene');
+function el(tag, attrs = {}, parent = svg) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e);
+  return e;
+}
+const rect = (g, x, y, w, h, fill, extra = {}) => el('rect', Object.assign({ x, y, width: w, height: h, fill }, extra), g);
+
+const defs = el('defs');
+defs.innerHTML = `
+  <linearGradient id="pcb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f7a50"/><stop offset="1" stop-color="#145637"/></linearGradient>
+  <linearGradient id="die" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e3e9f0"/><stop offset=".45" stop-color="#9aa7b6"/><stop offset=".55" stop-color="#c6d0db"/><stop offset="1" stop-color="#7d8a99"/></linearGradient>
+  <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d27a"/><stop offset="1" stop-color="#c6962f"/></linearGradient>
+  <linearGradient id="copper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0a873"/><stop offset=".5" stop-color="#c06a32"/><stop offset="1" stop-color="#e59460"/></linearGradient>
+  <linearGradient id="pipe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7b98c"/><stop offset=".5" stop-color="#c0662c"/><stop offset="1" stop-color="#8f4a1f"/></linearGradient>
+  <linearGradient id="alu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef2f6"/><stop offset="1" stop-color="#c9d1da"/></linearGradient>
+  <linearGradient id="steel" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9aa4af"/><stop offset=".5" stop-color="#e5e9ee"/><stop offset="1" stop-color="#a8b1bb"/></linearGradient>
+  <linearGradient id="shroud" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a404a"/><stop offset="1" stop-color="#1c1f25"/></linearGradient>
+  <linearGradient id="rgb" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#2563eb"/><stop offset="1" stop-color="#a855f7"/></linearGradient>
+  <radialGradient id="paste"><stop offset="0" stop-color="#c5ccd4"/><stop offset="1" stop-color="#8d96a1"/></radialGradient>
+  <filter id="glow" x="-20%" y="-200%" width="140%" height="500%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <filter id="drop" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#0f172a" flood-opacity=".18"/></filter>
+  <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#eef2f7" stroke-width="1.5"/></pattern>`;
+
+// 흰색 작업대 + 옅은 격자
+rect(svg, 0, 0, 1000, 560, '#ffffff');
+rect(svg, 0, 0, 1000, 560, 'url(#grid)');
+
+const layer = el('g', { filter: 'url(#drop)' });
+
+/* 부품 등록: 단계별로 순서대로 놓이도록 시간 배정 */
+const parts = [];
+function part(stage, cx, cy, build, drop = 80) {
+  const outer = el('g', { opacity: 0 }, layer);
+  const inner = el('g', {}, outer);
+  build(inner);
+  const p = { stage, cx, cy, outer, drop, at: 0, last: -1 };
+  parts.push(p);
+  return p;
+}
+
+/* ---------- 좌표 ---------- */
+const GPU = [470, 300];
+const MEM = [
+  ...[420, 470, 520].map(x => ({ x: x - 22, y: 176, w: 44, h: 34 })),
+  ...[420, 470, 520].map(x => ({ x: x - 22, y: 390, w: 44, h: 34 })),
+  ...[278, 322].map(y => ({ x: 322, y: y - 22, w: 34, h: 44 }))
+];
+const CHOKE_X = [628, 664, 700, 736, 772, 808];
+const CAPS = [];
+[290, 322].forEach(y => [628, 658, 688, 718, 748, 778, 808].forEach(x => CAPS.push([x, y])));
+const FANS = [[270, 300], [500, 300], [730, 300]];
+
+/* ---------- 1. PCB ---------- */
+part(0, 500, 300, g => {
+  rect(g, 150, 150, 700, 300, 'url(#pcb)', { rx: 10, stroke: '#0e3b27', 'stroke-width': 2 });
+  // PCIe 단자가 붙는 탭
+  rect(g, 330, 440, 280, 34, 'url(#pcb)', { rx: 3 });
+  [[175, 175], [825, 175], [175, 425], [825, 425], [375, 205], [565, 205], [375, 395], [565, 395]].forEach(([x, y]) => {
+    el('circle', { cx: x, cy: y, r: 9, fill: '#d9b45a' }, g);
+    el('circle', { cx: x, cy: y, r: 4.5, fill: '#ffffff' }, g);
+  });
+}, 50);
+
+part(0, 470, 330, g => {             // 구리 배선
+  const tr = { fill: 'none', stroke: '#e0b04f', 'stroke-opacity': .65, 'stroke-width': 1.8, 'stroke-linejoin': 'round' };
+  for (let k = 0; k < 12; k++) el('polyline', Object.assign({ points: `${438 + k * 6},370 ${438 + k * 6},398 ${340 + k * 22},440` }, tr), g);
+  for (let k = 0; k < 8; k++) el('polyline', Object.assign({ points: `540,${262 + k * 10} 575,${262 + k * 10} 605,${236 + k * 16}` }, tr), g);
+  for (let k = 0; k < 6; k++) el('polyline', Object.assign({ points: `400,${262 + k * 8} 380,${262 + k * 8} 300,${215 + k * 30} 152,${215 + k * 30}` }, tr), g);
+  MEM.forEach(m => {
+    for (let k = 0; k < 4; k++) {
+      if (m.w > m.h) {
+        const x = m.x + 10 + k * 8;
+        el('line', Object.assign({ x1: x, y1: m.y < 300 ? 230 : 370, x2: x, y2: m.y < 300 ? m.y + m.h : m.y }, tr), g);
+      } else {
+        const y = m.y + 10 + k * 8;
+        el('line', Object.assign({ x1: 400, y1: y, x2: m.x + m.w, y2: y }, tr), g);
+      }
+    }
+  });
+}, 30);
+
+part(0, 600, 300, g => {             // 실크스크린(부품 자리)
+  const ss = { fill: 'none', stroke: '#ffffff', 'stroke-opacity': .55, 'stroke-width': 1.4, 'stroke-dasharray': '4 3' };
+  rect(g, 396, 226, 148, 148, 'none', Object.assign({ rx: 4 }, ss));
+  MEM.forEach(m => rect(g, m.x - 3, m.y - 3, m.w + 6, m.h + 6, 'none', ss));
+  CHOKE_X.forEach(x => rect(g, x - 17, 188, 34, 34, 'none', ss));
+  CAPS.forEach(([x, y]) => el('circle', Object.assign({ cx: x, cy: y, r: 14 }, ss), g));
+  [200, 236].forEach(x => rect(g, x - 17, 188, 34, 34, 'none', ss));
+}, 30);
+
+/* ---------- 2. GPU 다이 ---------- */
+part(1, ...GPU, g => {               // 패키지 기판
+  rect(g, 400, 230, 140, 140, '#3b4a3f', { rx: 6, stroke: '#26322a', 'stroke-width': 2 });
+  for (let i = 0; i < 26; i++) {      // 가장자리 패드
+    rect(g, 404 + i * 5.2, 233, 2.6, 4, '#d9b45a');
+    rect(g, 404 + i * 5.2, 363, 2.6, 4, '#d9b45a');
+  }
+});
+part(1, ...GPU, g => {               // 디커플링 커패시터
+  for (let i = 0; i < 8; i++) {
+    rect(g, 410 + i * 15, 244, 8, 5, '#c9a46a'); rect(g, 410 + i * 15, 351, 8, 5, '#c9a46a');
+    rect(g, 412, 262 + i * 10, 5, 7, '#c9a46a'); rect(g, 523, 262 + i * 10, 5, 7, '#c9a46a');
+  }
+});
+part(1, ...GPU, g => {               // 실리콘 다이
+  rect(g, 428, 258, 84, 84, 'url(#die)', { rx: 3, stroke: '#6b7787', 'stroke-width': 1.5 });
+  el('path', { d: 'M432 262 L478 262 L432 308 Z', fill: '#ffffff', opacity: .35 }, g);
+  for (let i = 1; i < 6; i++) {
+    el('line', { x1: 428 + i * 14, y1: 262, x2: 428 + i * 14, y2: 338, stroke: '#ffffff', 'stroke-opacity': .18 }, g);
+  }
+}, 100);
+
+/* ---------- 3. GDDR7 메모리 8개 ---------- */
+MEM.forEach(m => part(2, m.x + m.w / 2, m.y + m.h / 2, g => {
+  rect(g, m.x, m.y, m.w, m.h, '#1e2328', { rx: 3, stroke: '#3a424b', 'stroke-width': 1.5 });
+  el('circle', { cx: m.x + 6, cy: m.y + 6, r: 2.4, fill: '#5b6570' }, g);
+  if (m.w > m.h) { rect(g, m.x + 10, m.y + 13, 24, 3, '#59636e'); rect(g, m.x + 10, m.y + 19, 16, 3, '#59636e'); }
+  else { rect(g, m.x + 13, m.y + 10, 3, 24, '#59636e'); rect(g, m.x + 19, m.y + 10, 3, 16, '#59636e'); }
+}));
+
+/* ---------- 4. 전원부 ---------- */
+CHOKE_X.forEach(x => part(3, x, 205, g => {
+  rect(g, x - 15, 190, 30, 30, '#5c636b', { rx: 4, stroke: '#3c4248', 'stroke-width': 1.5 });
+  rect(g, x - 11, 194, 22, 6, '#7c848d', { rx: 2 });
+  rect(g, x - 8, 208, 16, 3, '#3c4248');
+}));
+part(3, 718, 244, g => CHOKE_X.forEach(x => {
+  rect(g, x - 11, 236, 22, 16, '#14171a', { rx: 2 });
+  rect(g, x - 9, 249, 18, 4, '#b8bfc7');
+}));
+for (let i = 0; i < CAPS.length; i += 2) {
+  const pair = CAPS.slice(i, i + 2);
+  part(3, pair[0][0], pair[0][1], g => pair.forEach(([x, y]) => {
+    el('circle', { cx: x, cy: y, r: 12, fill: '#4b2d6b' }, g);
+    el('circle', { cx: x, cy: y, r: 9.5, fill: '#d7dce2' }, g);
+    el('path', { d: `M${x - 6} ${y}H${x + 6}M${x} ${y - 6}V${y + 6}`, stroke: '#9ca5af', 'stroke-width': 1.6 }, g);
+  }));
+}
+part(3, 790, 395, g => {             // 전원 컨트롤러
+  rect(g, 773, 378, 34, 34, '#14171a', { rx: 3 });
+  for (let i = 0; i < 6; i++) { rect(g, 776 + i * 5, 374, 2.5, 4, '#b8bfc7'); rect(g, 776 + i * 5, 412, 2.5, 4, '#b8bfc7'); }
+});
+part(3, 218, 205, g => [200, 236].forEach(x => {   // 메모리 전원부
+  rect(g, x - 15, 190, 30, 30, '#5c636b', { rx: 4, stroke: '#3c4248', 'stroke-width': 1.5 });
+  rect(g, x - 11, 194, 22, 6, '#7c848d', { rx: 2 });
+}));
+
+/* ---------- 5. 커넥터 · 브래킷 ---------- */
+part(4, 470, 460, g => {             // PCIe 금도금 단자
+  for (let i = 0; i < 36; i++) rect(g, 336 + i * 7.6, 448, 4.6, 24, 'url(#gold)', { rx: 1 });
+  rect(g, 470, 446, 8, 30, '#ffffff');   // 키 노치
+});
+part(4, 797, 158, g => {             // 16핀 보조전원
+  rect(g, 762, 140, 70, 32, '#1b1d21', { rx: 4 });
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 6; i++) rect(g, 768 + i * 10.5, 146 + r * 12, 7, 7, '#4a4f57', { rx: 1.5 });
+  rect(g, 766, 166, 62, 3, '#2a2d33');
+});
+part(4, 230, 410, g => {             // BIOS 칩
+  rect(g, 216, 398, 28, 22, '#14171a', { rx: 2 });
+  for (let i = 0; i < 4; i++) { rect(g, 219 + i * 6, 394, 3, 4, '#b8bfc7'); rect(g, 219 + i * 6, 420, 3, 4, '#b8bfc7'); }
+});
+part(4, 123, 300, g => {             // I/O 브래킷
+  rect(g, 100, 136, 46, 328, 'url(#steel)', { rx: 4, stroke: '#7d8792', 'stroke-width': 1.5 });
+  [170, 220, 270].forEach(y => {     // DisplayPort ×3
+    el('path', { d: `M110 ${y} H136 V${y + 26} L130 ${y + 34} H110 Z`, fill: '#1f2329' }, g);
+    rect(g, 114, y + 6, 18, 18, '#3a4048', { rx: 2 });
+  });
+  el('path', { d: 'M110 322 H136 V358 L130 366 H116 L110 358 Z', fill: '#1f2329' }, g);   // HDMI
+  rect(g, 115, 330, 16, 26, '#3a4048', { rx: 2 });
+  for (let i = 0; i < 6; i++) rect(g, 112, 384 + i * 12, 22, 6, '#6b7480', { rx: 3 });    // 통풍구
+});
+
+/* ---------- 6. 서멀 ---------- */
+part(5, ...GPU, g => {
+  el('circle', { cx: 470, cy: 300, r: 30, fill: 'url(#paste)' }, g);
+  [[-22, -14], [20, 16], [16, -20], [-18, 18]].forEach(([dx, dy]) =>
+    el('circle', { cx: 470 + dx, cy: 300 + dy, r: 9, fill: '#a3abb5' }, g));
+}, 60);
+for (let i = 0; i < MEM.length; i += 4) {
+  const group = MEM.slice(i, i + 4);
+  part(5, group[1].x + group[1].w / 2, group[1].y + group[1].h / 2, g => group.forEach(m =>
+    rect(g, m.x + 2, m.y + 2, m.w - 4, m.h - 4, '#8fd0f2', { rx: 2, opacity: .9 })));
+}
+part(5, 718, 244, g => rect(g, 612, 232, 212, 24, '#8fd0f2', { rx: 3, opacity: .9 }));
+
+/* ---------- 7. 히트싱크 ---------- */
+part(6, ...GPU, g => rect(g, 405, 235, 130, 130, 'url(#copper)', { rx: 6, stroke: '#9b5427', 'stroke-width': 2 }));
+part(6, 500, 300, g => {
+  rect(g, 155, 158, 690, 284, 'url(#alu)', { rx: 8, stroke: '#a7b1bc', 'stroke-width': 2 });
+  for (let x = 163; x < 840; x += 7) el('line', { x1: x, y1: 162, x2: x, y2: 438, stroke: '#aeb8c3', 'stroke-width': 2 }, g);
+}, 110);
+[262, 286, 314, 338].forEach(y => part(6, 500, y, g => {
+  rect(g, 171, y - 7, 658, 14, 'url(#pipe)', { rx: 7 });
+  el('path', { d: `M182 ${y - 3} H818`, stroke: '#ffd2b0', 'stroke-opacity': .7, 'stroke-width': 2.5, 'stroke-linecap': 'round' }, g);
+}));
+
+/* ---------- 8. 슈라우드 · 팬 ---------- */
+part(7, 500, 300, g => {
+  const holes = FANS.map(([x, y]) => `M${x - 92} ${y} a92 92 0 1 0 184 0 a92 92 0 1 0 -184 0Z`).join(' ');
+  el('path', { d: `M162 150 H838 Q850 150 850 162 V438 Q850 450 838 450 H162 Q150 450 150 438 V162 Q150 150 162 150Z ${holes}`,
+               'fill-rule': 'evenodd', fill: 'url(#shroud)', stroke: '#4a515c', 'stroke-width': 2 }, g);
+  [[385, 385], [615, 615]].forEach(([x]) => {
+    el('path', { d: `M${x - 6} 168 L${x + 6} 168 L${x + 18} 300 L${x + 6} 432 L${x - 6} 432 L${x - 18} 300Z`, fill: '#2a2f37', stroke: '#5b6470', 'stroke-width': 1.5 }, g);
+  });
+  el('path', { d: 'M170 160 L300 160 L280 176 L170 176Z M830 424 L700 424 L720 440 L830 440Z', fill: '#9aa4b0', opacity: .55 }, g);
+}, 110);
+
+const fanBlades = [];
+FANS.forEach(([cx, cy]) => part(7, cx, cy, g => {
+  el('circle', { cx, cy, r: 90, fill: '#121418', stroke: '#3c424c', 'stroke-width': 5 }, g);
+  const pos = el('g', { transform: `translate(${cx} ${cy})` }, g);
+  const blades = el('g', {}, pos);
+  for (let i = 0; i < 11; i++) {
+    el('path', { d: 'M0 -24 C 26 -44 58 -66 80 -36 C 56 -34 32 -22 12 -10 Z',
+                 transform: `rotate(${i * 360 / 11})`, fill: '#2b3038', stroke: '#566070', 'stroke-width': 1.5 }, blades);
+  }
+  el('circle', { r: 25, fill: '#0e1013' }, pos);
+  el('circle', { r: 18, fill: 'none', stroke: '#2563eb', 'stroke-width': 3 }, pos);
+  el('circle', { r: 6, fill: '#3a404a' }, pos);
+  fanBlades.push(blades);
+}));
+
+/* ---------- 9. 마감 ---------- */
+part(8, 500, 156, g => {
+  rect(g, 320, 152, 360, 8, 'url(#rgb)', { rx: 4, filter: 'url(#glow)' });
+});
+part(8, 500, 300, g => {
+  [[123, 146], [123, 454], [838, 166], [838, 434], [162, 166], [162, 434]].forEach(([x, y]) => {
+    el('circle', { cx: x, cy: y, r: 7, fill: '#aab3bd', stroke: '#6b7480', 'stroke-width': 1.2 }, g);
+    el('path', { d: `M${x - 4} ${y}H${x + 4}M${x} ${y - 4}V${y + 4}`, stroke: '#4b5360', 'stroke-width': 1.6 }, g);
+  });
+}, 40);
+part(8, 500, 430, g => rect(g, 440, 425, 120, 10, '#d5dbe2', { rx: 5 }));
+
+/* ---------- 10. 검수 배지 (부품이 아니라 표시만) ---------- */
+const badge = el('g', { opacity: 0 });
+rect(badge, 700, 486, 150, 54, '#16a34a', { rx: 27 });
+el('path', { d: 'M722 513 l10 10 l18 -20', fill: 'none', stroke: '#fff', 'stroke-width': 5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, badge);
+const passText = el('text', { x: 762, y: 524, fill: '#fff', 'font-size': 30, 'font-weight': 700, 'font-family': 'Segoe UI, sans-serif' }, badge);
+passText.textContent = 'PASS';
+
+/* ---------- 픽앤플레이스 갠트리 ---------- */
+const gantry = el('g');
+rect(gantry, 40, 24, 920, 14, '#cbd5e1', { rx: 7 });
+const carriage = el('g', {}, gantry);
+rect(carriage, -34, 16, 68, 32, '#334155', { rx: 6 });
+rect(carriage, -34, 40, 68, 5, '#2563eb');
+const arm = rect(carriage, -5, 48, 10, 40, '#64748b');
+const head = el('path', { d: 'M-16 0 H16 L8 18 H-8 Z', fill: '#1e293b' }, carriage);
+const tip = rect(carriage, -3, 18, 6, 8, '#2563eb', { rx: 1 });
+
+/* 단계별로 부품 놓는 시각 배정 */
+for (let s = 0; s < 9; s++) {
+  const list = parts.filter(p => p.stage === s);
+  const span = 4800;
+  list.forEach((p, i) => p.at = s * STAGE_MS + 300 + i * (span / list.length));
+}
+const fanParts = parts.filter(p => p.stage === 7).slice(1);
+
+/* =====================================================================
+   스탑워치
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+let running = false, startTime = 0, elapsed = 0;
+let laps = [], lastLap = 0;
+let fanAngle = 0, lastFrame = performance.now();
+let gx = 900, gy = 110;            // 갠트리 노즐 위치
+
+const now = () => performance.now();
+const total = () => running ? elapsed + (now() - startTime) : elapsed;
+const pad = n => String(n).padStart(2, '0');
+function fmt(ms) {
+  const cs = Math.floor(ms / 10) % 100, s = Math.floor(ms / 1000) % 60;
+  const m = Math.floor(ms / 60000) % 60, h = Math.floor(ms / 3600000);
+  return (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s) + '.' + pad(cs);
+}
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+
+// 공정 목록
+const stepsEl = $('steps');
+STAGES.forEach(([name], i) => {
+  const li = document.createElement('li');
+  li.innerHTML = `<span class="dot"></span><span>${i + 1}. ${name}</span>`;
+  stepsEl.appendChild(li);
+});
+const stepItems = [...stepsEl.children];
+let shownStage = -2;
+
+function render() {
+  const t = total();
+  const cycleT = t % CYCLE_MS;
+  const fresh = t === 0;
+  const stage = fresh ? -1 : Math.min(9, Math.floor(cycleT / STAGE_MS));
+
+  $('time').textContent = fmt(t);
+  $('done').textContent = Math.floor(t / CYCLE_MS);
+  const pct = fresh ? 0 : cycleT / CYCLE_MS * 100;
+  $('bar').style.width = pct + '%';
+  $('pct').textContent = Math.floor(pct) + '%';
+
+  // 부품 배치 애니메이션
+  let active = null, next = null;
+  for (const p of parts) {
+    const local = fresh ? -1 : cycleT - p.at;
+    const e = local < 0 ? 0 : easeOut(Math.min(1, local / 650));
+    if (e !== p.last) {
+      p.outer.setAttribute('opacity', e === 0 ? 0 : Math.min(1, e * 2.5));
+      p.outer.setAttribute('transform', `translate(0 ${-p.drop * (1 - e)})`);
+      p.last = e;
+    }
+    if (local >= 0 && local < 650) active = { p, e };
+    if (local < 0 && (!next || p.at < next.at)) next = p;
+  }
+
+  // 갠트리: 놓는 중이면 부품을 따라 내려가고, 아니면 다음 부품 위로 이동
+  let tx = 900, ty = 110;
+  if (active) { tx = active.p.cx; ty = active.p.cy - active.p.drop * (1 - active.e) - 10; }
+  else if (next && !fresh) { tx = next.cx; ty = next.cy - next.drop - 10; }
+  if (active && active.e >= 1) ty -= 40;
+  gx += (tx - gx) * 0.22; gy += (ty - gy) * 0.22;
+  carriage.setAttribute('transform', `translate(${gx} 0)`);
+  const hy = Math.max(70, gy) ;
+  arm.setAttribute('height', hy - 48 - 18);
+  head.setAttribute('transform', `translate(0 ${hy - 18})`);
+  tip.setAttribute('y', hy);
+
+  // 팬 회전
+  const nowT = now(), dt = (nowT - lastFrame) / 1000; lastFrame = nowT;
+  const fansOn = !fresh && fanParts.length && cycleT >= fanParts[0].at + 650;
+  if (running && fansOn) fanAngle = (fanAngle + dt * (stage === 9 ? 1300 : 260)) % 360;
+  fanBlades.forEach(b => b.setAttribute('transform', `rotate(${fanAngle})`));
+
+  // 검수 배지
+  badge.setAttribute('opacity', stage === 9 ? Math.min(1, (cycleT - 9 * STAGE_MS) / 500) : 0);
+
+  // 공정 안내 & 체크리스트
+  if (stage !== shownStage) {
+    shownStage = stage;
+    if (stage < 0) {
+      $('stepNo').textContent = '대기';
+      $('stepName').textContent = '시작을 누르면 조립을 시작합니다';
+      $('stepDesc').textContent = '작업대 위에 빈 자리가 준비되어 있습니다.';
+    } else {
+      $('stepNo').textContent = `STEP ${stage + 1} / 10`;
+      $('stepName').textContent = STAGES[stage][0];
+      $('stepDesc').textContent = STAGES[stage][1];
+    }
+    stepItems.forEach((li, i) => {
+      li.className = stage < 0 ? '' : i < stage ? 'done' : i === stage ? 'now' : '';
+      li.querySelector('.dot').textContent = stage >= 0 && i < stage ? '✓' : '';
+    });
+  }
+
+  const cur = document.querySelector('#laps li.current .t');
+  if (cur) cur.textContent = fmt(t - lastLap);
+  requestAnimationFrame(render);
+}
+
+function renderLaps() {
+  const list = $('laps');
+  if (!laps.length) { list.innerHTML = '<li class="empty">랩을 누르면 그 순간의 공정과 함께 기록됩니다.</li>'; return; }
+  list.innerHTML = laps.slice().reverse().map(l =>
+    `<li><span>랩 ${l.n}</span><span class="s">STEP ${l.stage + 1}</span><span class="t">${fmt(l.split)}</span></li>`).join('');
+}
+
+function updateButtons() {
+  $('startBtn').textContent = running ? '정지' : (elapsed ? '계속' : '시작');
+  $('lapBtn').disabled = !running;
+  $('resetBtn').disabled = running || !elapsed;
+}
+function startStop() {
+  if (running) { elapsed = total(); running = false; }
+  else { startTime = now(); running = true; }
+  updateButtons();
+}
+function lap() {
+  if (!running) return;
+  const t = total();
+  laps.push({ n: laps.length + 1, split: t - lastLap, stage: Math.min(9, Math.floor((t % CYCLE_MS) / STAGE_MS)) });
+  lastLap = t;
+  renderLaps();
+}
+function reset() {
+  if (running) return;
+  elapsed = 0; laps = []; lastLap = 0; fanAngle = 0;
+  renderLaps(); updateButtons();
+}
+
+$('startBtn').addEventListener('click', startStop);
+$('lapBtn').addEventListener('click', lap);
+$('resetBtn').addEventListener('click', reset);
+document.addEventListener('keydown', e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (e.code === 'Space') { e.preventDefault(); startStop(); }
+  else if (k === 'l') lap();
+  else if (k === 'r') reset();
+});
+document.querySelectorAll('button').forEach(b => b.addEventListener('keydown', e => {
+  if (e.code === 'Space') e.preventDefault();
+}));
+
+updateButtons();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
